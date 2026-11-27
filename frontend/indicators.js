@@ -146,3 +146,47 @@ export const INDICATORS = {
 export const PARAM_LABELS = { period: "기간", mult: "배수", fast: "단기", slow: "장기", signal: "시그널", k: "%K 기간", d: "%D 기간" };
 // 지지(청록)·저항(주황)·추세선(연두·분홍)·상승(빨강)·하락(파랑)과 헷갈리지 않는 색만: 보라, 하늘, 라벤더, 회색, 남색, 자주
 export const PALETTE = ["#be4bdb", "#66d9e8", "#e599f7", "#adb5bd", "#748ffc", "#da77f2"];
+
+// RSI 위 자동 추세선: 가격 차트의 자동 추세선과 같은 방식. RSI 스윙 고점끼리(저항)·저점끼리(지지) 두 점을 잇고,
+// 그 뒤로 RSI 가 선을 tol 넘게 넘은 적 없는 선 중 가장 많이 닿은 것(같으면 두 번째 점이 최근인 것) 하나씩.
+// 두 번째 점은 최근 recent 봉 안, 두 점은 minGap 봉 이상 떨어져 있어야 한다. 읽기용이지 예측이 아니다.
+export function rsiTrendlines(v, { win = 5, tol = 2, recent = 90, lookback = 200, minGap = 10 } = {}) {
+  const n = v.length;
+  const piv = { high: [], low: [] };
+  for (let i = Math.max(win, n - lookback); i < n - win; i++) {
+    const x = v[i];
+    if (x == null || Number.isNaN(x)) continue;
+    let hi = true, lo = true;
+    for (let j = i - win; j <= i + win && (hi || lo); j++) {
+      const y = v[j];
+      if (j === i) continue;
+      if (y == null || Number.isNaN(y)) { hi = lo = false; break; }
+      if (y > x) hi = false;
+      if (y < x) lo = false;
+    }
+    if (hi) piv.high.push(i);
+    if (lo) piv.low.push(i);
+  }
+  const out = [];
+  for (const [kind, pts] of [["resistance", piv.high], ["support", piv.low]]) {
+    let best = null;
+    for (let p = 0; p < pts.length; p++) for (let q = p + 1; q < pts.length; q++) {
+      const a = pts[p], b = pts[q];
+      if (b - a < minGap || b < n - recent) continue;
+      const slope = (v[b] - v[a]) / (b - a);
+      const at = (i) => v[a] + slope * (i - a);
+      const now = at(n - 1);
+      if (now < 0 || now > 100) continue;
+      let ok = true;
+      for (let i = a; i < n && ok; i++) {
+        const d = v[i] - at(i);
+        if (kind === "resistance" ? d > tol : d < -tol) ok = false;
+      }
+      if (!ok) continue;
+      const touches = pts.filter((j) => j >= a && Math.abs(v[j] - at(j)) <= tol).length;
+      if (!best || touches > best.touches || (touches === best.touches && b > best.b)) best = { kind, a, b, now, touches };
+    }
+    if (best) out.push(best);
+  }
+  return out;
+}

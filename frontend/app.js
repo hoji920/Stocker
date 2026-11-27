@@ -1,4 +1,4 @@
-import { INDICATORS, PALETTE, PARAM_LABELS } from "./indicators.js";
+import { INDICATORS, PALETTE, PARAM_LABELS, rsiTrendlines } from "./indicators.js";
 
 const LW = LightweightCharts;
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -626,7 +626,8 @@ function renderIndicators() {
     if (def.type === "pane") {
       const div = el("div", { class: "pane" }, el("span", { class: "pane-label" }, labelOf(ind)));
       $("#panes").append(div);
-      target = LW.createChart(div, { ...baseOptions(), timeScale: { borderColor: css("--line"), visible: false } });
+      // 아래 칸에도 날짜 눈금 (마우스를 올린 봉의 날짜가 칸 아래에 보이게)
+      target = LW.createChart(div, { ...baseOptions(), timeScale: { borderColor: css("--line"), timeVisible: !!state.data.intraday, secondsVisible: false } });
       state.panes.push({ chart: target, div });
     }
     for (const [li, ln] of out.lines.entries()) {
@@ -648,12 +649,24 @@ function renderIndicators() {
       state.indLive.push({ ind, def, lineIdx: out.lines.indexOf(ln), series: s, hist: ln.type === "histogram" });
       first ??= s;
     }
+    if (ind.key === "rsi") drawRsiTrendlines(target, out.lines[0].data);
     (out.bands || []).forEach((b) => first.createPriceLine({ price: b.price, color: css("--muted"), lineStyle: LW.LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title: b.label }));
   }
   const r = chart.timeScale().getVisibleLogicalRange();
   if (r) state.panes.forEach((p) => p.chart.timeScale().setVisibleLogicalRange(r));
   renderIndicatorChips();
   renderLegend();          // 범례 색·이름도 새 지표 상태로
+}
+
+// RSI 칸의 자동 추세선 (indicators.js 의 rsiTrendlines). 두 점 시작 → 마지막 봉까지 늘인 점선, 오른쪽 축에 지금 값
+function drawRsiTrendlines(target, values) {
+  const cs = state.data.candles, last = cs.length - 1;
+  for (const t of rsiTrendlines(values)) {
+    const s = target.addLineSeries({ color: trendColor(t.kind), lineWidth: 1.5, lineStyle: LW.LineStyle.Dashed,
+      priceLineVisible: false, crosshairMarkerVisible: false, lastValueVisible: true,
+      title: t.kind === "support" ? "지지선" : "저항선", autoscaleInfoProvider: () => null });
+    s.setData([{ time: cs[t.a].time, value: values[t.a] }, { time: cs[last].time, value: t.now }]);
+  }
 }
 
 // <input type=color> 는 #rrggbb 만 받는다 (#abc, 투명도 붙은 값 정리)
