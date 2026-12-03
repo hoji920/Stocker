@@ -63,3 +63,12 @@ def test_monitor_cooldown_and_persist(tmp_path):
     assert types(ticks[2]) == ["reject"]        # 선을 건넌 틱엔 근접 대신 돌파/복귀만
     assert ticks[3] == []                       # 같은 날 같은 선 돌파는 한 번만
     assert len(store.alerts()) == 2
+
+
+def test_watch_groups_saved_and_cleaned(tmp_path):
+    from backend.alerts import Store
+    store = Store(tmp_path)
+    assert store.watch_groups() == {"groups": [], "of": {}}
+    out = store.set_watch_groups([" 반도체 ", "반도체", "", "지수"], {"nvda": "반도체", "QQQ": "지수", "X": "없는칸"})
+    assert out == {"groups": ["반도체", "지수"], "of": {"NVDA": "반도체", "QQQ": "지수"}}
+    assert Store(tmp_path).watch_groups() == out

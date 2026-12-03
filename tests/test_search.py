@@ -40,3 +40,27 @@ def test_market_of_new_kr_codes():
     assert market_of("0047P0") == "KR"
     assert market_of("AAPL") == "US"
     assert market_of("BRK.B") == "US"
+
+
+def test_universe_keeps_old_list_and_retries_failed_market():
+    from backend.search import Universe
+    clock, fail, calls = [0.0], {"KOSPI"}, []
+
+    def fetch(market):
+        calls.append(market)
+        if market in fail:
+            raise RuntimeError("429")
+        return [{"symbol": market[:3] + "1", "name": market}]
+
+    u = Universe(fetch, ttl=100, retry=10, now=lambda: clock[0], background=False)
+    first = u.get()
+    assert "KOSPI" not in {x["market"] for x in first} and len(first) == 6
+    n = len(calls)
+    clock[0] = 5
+    assert u.get() == first and len(calls) == n          # 아직 retry 전: 다시 안 받는다
+    fail.clear()
+    clock[0] = 11                                        # 실패한 게 있어서 10초 뒤 다시
+    assert "KOSPI" in {x["market"] for x in u.get()}
+    fail.add("NASDAQ")
+    clock[0] = 200                                       # 이번엔 나스닥 실패 → 예전 나스닥 목록 유지
+    assert {x["market"] for x in u.get()} >= {"NASDAQ", "KOSPI"}

@@ -103,6 +103,19 @@ class Store:
     def set_watchlist(self, symbols: list[str]) -> None:
         self._write(self.watch_path, symbols)
 
+    # 관심종목 카테고리: 순서 있는 카테고리 이름들 + 종목 → 카테고리. 없는 종목은 '미분류'.
+    # 관심종목 목록(watchlist.json)은 그대로 두고 따로 저장한다 (알림·신호·내 규칙은 카테고리를 모른다)
+    def watch_groups(self) -> dict:
+        g = self._read(self.root / "watch_groups.json", {})
+        return {"groups": g.get("groups", []), "of": g.get("of", {})}
+
+    def set_watch_groups(self, groups: list[str], of: dict[str, str]) -> dict:
+        names = list(dict.fromkeys(n.strip()[:20] for n in groups if n.strip()))[:20]
+        of = {s.strip().upper(): g.strip() for s, g in of.items() if g.strip() in names}
+        value = {"groups": names, "of": of}
+        self._write(self.root / "watch_groups.json", value)
+        return value
+
     def drawings(self, symbol: str) -> list[dict]:
         return self._read(self.drawings_path, {}).get(symbol, [])
 
