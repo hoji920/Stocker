@@ -1,4 +1,4 @@
-import { INDICATORS, PALETTE, PARAM_LABELS } from "./indicators.js";
+import { INDICATORS, PALETTE, PARAM_LABELS, rsiTrendlines } from "./indicators.js";
 
 const LW = LightweightCharts;
 const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -626,7 +626,8 @@ function renderIndicators() {
     if (def.type === "pane") {
       const div = el("div", { class: "pane" }, el("span", { class: "pane-label" }, labelOf(ind)));
       $("#panes").append(div);
-      target = LW.createChart(div, { ...baseOptions(), timeScale: { borderColor: css("--line"), visible: false } });
+      // 아래 칸에도 날짜 눈금 (마우스를 올린 봉의 날짜가 칸 아래에 보이게)
+      target = LW.createChart(div, { ...baseOptions(), timeScale: { borderColor: css("--line"), timeVisible: !!state.data.intraday, secondsVisible: false } });
       state.panes.push({ chart: target, div });
     }
     for (const [li, ln] of out.lines.entries()) {
@@ -648,12 +649,24 @@ function renderIndicators() {
       state.indLive.push({ ind, def, lineIdx: out.lines.indexOf(ln), series: s, hist: ln.type === "histogram" });
       first ??= s;
     }
+    if (ind.key === "rsi") drawRsiTrendlines(target, out.lines[0].data);
     (out.bands || []).forEach((b) => first.createPriceLine({ price: b.price, color: css("--muted"), lineStyle: LW.LineStyle.Dashed, lineWidth: 1, axisLabelVisible: true, title: b.label }));
   }
   const r = chart.timeScale().getVisibleLogicalRange();
   if (r) state.panes.forEach((p) => p.chart.timeScale().setVisibleLogicalRange(r));
   renderIndicatorChips();
   renderLegend();          // 범례 색·이름도 새 지표 상태로
+}
+
+// RSI 칸의 자동 추세선 (indicators.js 의 rsiTrendlines). 두 점 시작 → 마지막 봉까지 늘인 점선, 오른쪽 축에 지금 값
+function drawRsiTrendlines(target, values) {
+  const cs = state.data.candles, last = cs.length - 1;
+  for (const t of rsiTrendlines(values)) {
+    const s = target.addLineSeries({ color: trendColor(t.kind), lineWidth: 1.5, lineStyle: LW.LineStyle.Dashed,
+      priceLineVisible: false, crosshairMarkerVisible: false, lastValueVisible: true,
+      title: t.kind === "support" ? "지지선" : "저항선", autoscaleInfoProvider: () => null });
+    s.setData([{ time: cs[t.a].time, value: values[t.a] }, { time: cs[last].time, value: t.now }]);
+  }
 }
 
 // <input type=color> 는 #rrggbb 만 받는다 (#abc, 투명도 붙은 값 정리)
@@ -2878,7 +2891,7 @@ async function runAction(a) {
     if (a.kind === "alert_zone" || a.kind === "alert_rsi") loadConditions();
     // 바뀐 것을 화면에 반영: 관심종목 / 지금 보는 종목의 선 / 내 규칙 카드
     if (a.kind !== "rules_update") {
-      state.watchlist = (await (await fetch("/api/watchlist")).json()).symbols;
+      setWatch(await (await fetch("/api/watchlist")).json());
       renderWatchlist();
       loadWatchSummary();
       updateLiveSubscription();
@@ -2973,7 +2986,7 @@ async function refineNews() {
 // ── 관심종목 ──
 async function saveWatchlist(symbols) {
   const res = await fetch("/api/watchlist", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ symbols }) });
-  state.watchlist = (await res.json()).symbols;
+  setWatch(await res.json());
   renderWatchlist();
   loadWatchSummary();
   updateLiveSubscription();
@@ -2988,13 +3001,113 @@ async function loadWatchSummary() {
   renderWatchlist();
 }
 
+// ── 관심종목 카테고리 ── (서버 watch_groups.json: 카테고리 이름 순서 + 종목 → 카테고리, 없으면 '미분류')
+// 옮기기: 줄의 카테고리 고르기, 또는 줄을 끌어서 다른 카테고리 머리/줄에 놓기. 접은 카테고리는 브라우저에 기억
+function setWatch(body) {
+  state.watchlist = body.symbols;
+  if (body.groups) state.watchGroups = { groups: body.groups, of: body.of || {} };
+}
+state.watchGroups = { groups: [], of: {} };
+const watchCollapsed = new Set(store.load("stocking.watchCollapsed", []));
+const groupOf = (s) => { const g = state.watchGroups.of[s]; return g && state.watchGroups.groups.includes(g) ? g : ""; };
+async function saveGroups(groups, of) {
+  const res = await fetch("/api/watchlist/groups", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ groups, of }) });
+  if (res.ok) state.watchGroups = await res.json();
+  renderWatchlist();
+}
+const moveToGroup = (s, g) => saveGroups(state.watchGroups.groups, { ...state.watchGroups.of, [s]: g });
+// 카테고리 이름 칸 (새로 만들기·이름 바꾸기 공용): Enter 저장, Esc·바깥 누르면 취소
+function nameInput(initial, onDone) {
+  const inp = el("input", { class: "wg-name", value: initial, maxlength: "20", placeholder: "카테고리 이름 (예: 반도체)" });
+  let done = false;
+  const finish = (v) => { if (done) return; done = true; onDone(v); };
+  inp.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") finish(inp.value.trim());
+    else if (e.key === "Escape") finish(null);
+  });
+  inp.addEventListener("blur", () => finish(null));
+  inp.addEventListener("click", (e) => e.stopPropagation());
+  setTimeout(() => { inp.focus(); inp.select(); });
+  return inp;
+}
+function addGroup(then) {
+  const bar = $("#wg-bar");
+  bar.replaceChildren(nameInput("", (name) => {
+    renderWatchBar();
+    if (!name || state.watchGroups.groups.includes(name)) return;
+    saveGroups([...state.watchGroups.groups, name], state.watchGroups.of).then(() => then?.(name));
+  }));
+}
+function renderWatchBar() {
+  const b = el("button", { class: "ghost small", title: "관심종목을 묶을 카테고리 만들기" }, "+ 카테고리");
+  b.addEventListener("click", () => addGroup());
+  $("#wg-bar").replaceChildren(b);
+}
+let dragSym = null;
+function dropOn(li, g, before) {
+  li.addEventListener("dragover", (e) => { if (dragSym) { e.preventDefault(); li.classList.add("drop"); } });
+  li.addEventListener("dragleave", () => li.classList.remove("drop"));
+  li.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    li.classList.remove("drop");
+    const s = dragSym;
+    dragSym = null;
+    if (!s || s === before) return;
+    if (before) {                                   // 줄 위에 놓으면 그 줄 앞으로 순서도 옮긴다
+      const rest = state.watchlist.filter((w) => w !== s);
+      rest.splice(rest.indexOf(before), 0, s);
+      await saveWatchlist(rest);
+    }
+    if (groupOf(s) !== g) moveToGroup(s, g);
+  });
+}
+function groupHead(g, n) {
+  const closed = watchCollapsed.has(g);
+  const name = el("span", { class: "wg-title" }, `${closed ? "▸" : "▾"} ${g || "미분류"}`, el("span", { class: "wg-n" }, String(n)));
+  const li = el("li", { class: "wg-head" }, name);
+  name.addEventListener("click", () => {
+    closed ? watchCollapsed.delete(g) : watchCollapsed.add(g);
+    store.save("stocking.watchCollapsed", [...watchCollapsed]);
+    renderWatchlist();
+  });
+  if (g) {
+    const gs = state.watchGroups.groups, i = gs.indexOf(g);
+    const btn = (label, title, fn) => { const b = el("button", { class: "ghost small", title }, label); b.addEventListener("click", (e) => { e.stopPropagation(); fn(); }); return b; };
+    const acts = el("span", { class: "wg-acts" },
+      i > 0 ? btn("↑", "카테고리를 위로", () => { const a = [...gs]; [a[i - 1], a[i]] = [a[i], a[i - 1]]; saveGroups(a, state.watchGroups.of); }) : "",
+      btn("이름", "카테고리 이름 바꾸기", () => name.replaceChildren(nameInput(g, (v) => {
+        if (!v || v === g || gs.includes(v)) return renderWatchlist();
+        const of = Object.fromEntries(Object.entries(state.watchGroups.of).map(([s, x]) => [s, x === g ? v : x]));
+        saveGroups(gs.map((x) => (x === g ? v : x)), of);
+      }))),
+      btn("×", "카테고리 지우기 (종목은 미분류로, 관심종목에서 빠지지 않아요)", () => saveGroups(gs.filter((x) => x !== g), state.watchGroups.of)));
+    li.append(acts);
+  }
+  dropOn(li, g, null);
+  return li;
+}
+function groupPick(s) {
+  const sel = el("select", { class: "wg-pick", title: "카테고리 옮기기" },
+    el("option", { value: "" }, "미분류"), ...state.watchGroups.groups.map((g) => el("option", { value: g }, g)), el("option", { value: "\u0000new" }, "+ 새 카테고리…"));
+  sel.value = groupOf(s);
+  sel.addEventListener("click", (e) => e.stopPropagation());
+  sel.addEventListener("change", () => {
+    sel.blur();                                     // 포커스가 남아 있으면 아래 저장 뒤 다시 그리기를 건너뛴다
+    if (sel.value === "\u0000new") { sel.value = groupOf(s); return addGroup((name) => moveToGroup(s, name)); }
+    moveToGroup(s, sel.value);
+  });
+  return sel;
+}
+
 function renderWatchlist() {
   const cur = state.data?.symbol;
   $("#watch-count").textContent = state.watchlist.length || "";
+  if (!$("#wg-bar").querySelector("input")) renderWatchBar();
   const list = $("#watch-list");
-  if (!state.watchlist.length) {
-    list.replaceChildren(el("li", { class: "muted" }, "아직 관심종목이 없어요"));
-  } else list.replaceChildren(...state.watchlist.map((s) => {
+  // 이름을 치는 중이거나 카테고리 고르기를 연 채로 시세 갱신(1분마다)이 오면 다시 그리지 않는다 (닫혀 버림). 끝나면 다시 그린다
+  const act = document.activeElement;
+  if (list.contains(act) && (act.classList.contains("wg-name") || act.classList.contains("wg-pick"))) return;
+  const row = (s) => {
     const info = state.watchSummary?.[s];
     const ok = info && !info.error;
     const x = el("span", { class: "x", title: "관심종목에서 빼기" }, "×");
@@ -3003,14 +3116,31 @@ function renderWatchlist() {
       info.support_pct != null ? `지지 ${info.support_pct.toFixed(1)}%` : null,
       info.resistance_pct != null ? `저항 +${info.resistance_pct.toFixed(1)}%` : null,
     ].filter(Boolean).join(" · ") : "";
-    const li = el("li", { class: `row2${s === cur ? " active" : ""}` },
+    const li = el("li", { class: `row2${s === cur ? " active" : ""}`, draggable: "true" },
       logo(s, info?.name), el("span", { class: "nm" }, info?.name || s),
       el("span", { class: "amt" }, ok ? money(info.price, info.currency) : info?.error ? "불러오기 실패" : "…", x),
-      el("span", { class: "sub" }, `${s}${dist ? ` · ${dist}` : ""}`),
+      el("span", { class: "sub" }, `${s}${dist ? ` · ${dist}` : ""}`, groupPick(s)),
       el("span", { class: `sub r ${ok ? cls(info.change_pct) : ""}` }, ok ? pct(info.change_pct) : ""));
     li.addEventListener("click", () => load(s));
+    li.addEventListener("dragstart", (e) => { dragSym = s; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s); });
+    li.addEventListener("dragend", () => { dragSym = null; });
+    dropOn(li, groupOf(s), s);
     return li;
-  }));
+  };
+  if (!state.watchlist.length) {
+    list.replaceChildren(el("li", { class: "muted" }, "아직 관심종목이 없어요"));
+  } else if (!state.watchGroups.groups.length) {
+    list.replaceChildren(...state.watchlist.map(row));
+  } else {
+    const items = [];
+    for (const g of [...state.watchGroups.groups, ""]) {
+      const syms = state.watchlist.filter((s) => groupOf(s) === g);
+      if (!g && !syms.length) continue;               // 미분류가 비었으면 머리도 숨김
+      items.push(groupHead(g, syms.length));
+      if (!watchCollapsed.has(g)) items.push(...(syms.length ? syms.map(row) : [el("li", { class: "muted wg-empty" }, "비어 있어요. 종목 줄의 카테고리를 고르거나 끌어다 놓기")]));
+    }
+    list.replaceChildren(...items);
+  }
   const starred = state.watchlist.includes(cur);
   $("#watch-toggle").className = `ghost${starred ? " on" : ""}`;
   $("#watch-toggle").textContent = starred ? "★ 관심종목" : "☆ 관심종목";
@@ -3261,7 +3391,7 @@ buildIndicatorMenu();
 renderIndicatorChips();
 volume.applyOptions({ visible: on("volume") });
 (async () => {
-  state.watchlist = (await (await fetch("/api/watchlist")).json()).symbols;
+  setWatch(await (await fetch("/api/watchlist")).json());
   renderWatchlist();
   initAlerts();
   loadSignalSettings();

@@ -597,7 +597,10 @@ _DEMO_UNIVERSE = [{"symbol": s, "name": n, "market": "DEMO", "type": "STOCK"} fo
 def universe() -> list[dict]:
     if not get_settings().toss_enabled:
         return _DEMO_UNIVERSE
-    return cached("universe", 86400, lambda: search.build_universe(toss().listed_stocks))
+    return _universe.get()
+
+
+_universe = search.Universe(lambda market: toss().listed_stocks(market))
 
 
 @app.get("/api/search")
@@ -685,16 +688,26 @@ class Watchlist(BaseModel):
     symbols: list[str]
 
 
+class WatchGroups(BaseModel):
+    groups: list[str]
+    of: dict[str, str]
+
+
 @app.get("/api/watchlist")
 def get_watchlist():
-    return {"symbols": store.watchlist()}
+    return {"symbols": store.watchlist(), **store.watch_groups()}
+
+
+@app.put("/api/watchlist/groups")
+def put_watch_groups(body: WatchGroups):
+    return store.set_watch_groups(body.groups, body.of)
 
 
 @app.put("/api/watchlist")
 def put_watchlist(body: Watchlist):
     symbols = list(dict.fromkeys(s.strip().upper() for s in body.symbols if s.strip()))[:50]
     store.set_watchlist(symbols)
-    return {"symbols": symbols}
+    return {"symbols": symbols, **store.watch_groups()}
 
 
 class Point(BaseModel):
