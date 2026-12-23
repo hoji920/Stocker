@@ -5,9 +5,10 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from backend import signals
-from backend.alerts import Monitor, Store
-from backend.config import get_settings
+from backend.domain import signals
+from backend.services.alerts import Monitor
+from backend.repositories.user_store import UserStore as Store
+from backend.core.config import get_settings
 
 NY = ZoneInfo("America/New_York")
 

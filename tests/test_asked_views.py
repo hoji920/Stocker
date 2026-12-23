@@ -1,6 +1,7 @@
 from datetime import datetime
 
-from backend import judgments as j
+from backend.domain import judgments as j
+from backend.repositories.judgment_log import JudgmentLog
 
 
 def _days(n, start=100.0):
@@ -25,4 +26,4 @@ def test_only_first_view_per_symbol_and_day_counts():
 def test_asked_views_are_kept_out_of_the_weekly_log(tmp_path):
     (tmp_path / "asked").mkdir()
     (tmp_path / "asked" / "asked.jsonl").write_text('{"symbol": "AAA"}\n', encoding="utf-8")
-    assert j.Log(tmp_path).read() == []                                   # 주 1회 기록(미리 정한 실험)에 섞이지 않는다
+    assert JudgmentLog(tmp_path).read() == []                                   # 주 1회 기록(미리 정한 실험)에 섞이지 않는다

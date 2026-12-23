@@ -16,7 +16,7 @@ from concurrent.futures import ProcessPoolExecutor
 import pandas as pd
 
 from research import backtest_lines as b
-from backend import analysis, bars
+from backend.domain import analysis, bars
 
 DAILY_LOOKBACK = 1000
 DAYS_PER_WEEK = 5

@@ -6,8 +6,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backend import judgments as j
-from backend.config import get_settings
+from backend.domain import judgments as j
+from backend.core.config import get_settings
+from backend.repositories.judgment_log import JudgmentLog
 
 
 def _candles(closes, start=1):
@@ -163,7 +164,7 @@ def test_judge_rejects_bad_direction(monkeypatch):
 
 
 def test_log_is_append_only_and_keeps_first_of_duplicates(tmp_path):
-    log = j.Log(tmp_path / "judgments")
+    log = JudgmentLog(tmp_path / "judgments")
     log.append(_rec(reason="먼저", made_at="2026-10-13T09:00:00+09:00"))
     log.append(_rec(reason="다른 PC 에서 나중에", made_at="2026-10-13T21:00:00+09:00"))
     log.append(_rec(arm="nonews"))

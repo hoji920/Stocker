@@ -1,7 +1,8 @@
 """미국 선물 분봉 (야후): 분봉 되는 지표 구분, 늦게 끝난 봉 뒤를 1분봉으로 채우기."""
 import pandas as pd
 
-from backend import bars, macro
+from backend.domain import bars
+from backend.clients import macro
 
 
 def _frame(symbol: str, start: str, n: int, minutes: int, price: float = 100.0) -> pd.DataFrame:

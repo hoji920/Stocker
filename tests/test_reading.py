@@ -3,8 +3,8 @@ from types import SimpleNamespace as NS
 
 import pytest
 
-from backend import reading
-from backend.config import get_settings
+from backend.ai import reading
+from backend.core.config import get_settings
 
 fmt = lambda p: f"${p:,.2f}"
 
@@ -50,7 +50,7 @@ def test_facts_skip_far_channel_side_and_say_which_side_of_a_broken_line_price_i
 
 
 def test_facts_tell_what_happened_recently_from_real_candles():
-    from backend import analysis
+    from backend.domain import analysis
     from tests.test_analysis import _uptrend_then_drop
     candles = _uptrend_then_drop()                                   # 상승 추세선(≈140)을 마지막 3봉이 132 로 내준 시장
     chart = {**analysis.analyze(candles, fmt), "candles": candles, "symbol": "T", "name": "테스트", "patterns": []}

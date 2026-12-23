@@ -1,10 +1,11 @@
 import asyncio
 from dataclasses import replace
 
-from backend import movers
-from backend.alerts import Monitor, Store
-from backend.config import get_settings
-from backend.news import NewsItem
+from backend.ai import movers
+from backend.services.alerts import Monitor
+from backend.repositories.user_store import UserStore as Store
+from backend.core.config import get_settings
+from backend.integrations.news import NewsItem
 
 
 def test_move_step_and_key():

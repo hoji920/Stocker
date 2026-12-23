@@ -1,5 +1,5 @@
-from backend.config import market_of
-from backend.search import build_universe, resolve, search
+from backend.core.config import market_of
+from backend.domain.search import build_universe, resolve, search
 
 ROWS = {
     "NASDAQ": [{"symbol": "AAPL", "name": "애플", "securityType": "STOCK"},
@@ -43,7 +43,7 @@ def test_market_of_new_kr_codes():
 
 
 def test_universe_keeps_old_list_and_retries_failed_market():
-    from backend.search import Universe
+    from backend.domain.search import Universe
     clock, fail, calls = [0.0], {"KOSPI"}, []
 
     def fetch(market):

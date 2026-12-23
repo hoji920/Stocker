@@ -4,7 +4,7 @@
 2025-10-20 이전 상장(일봉 1년 이상)이고 거래정지가 아닌 종목을, 시가총액 = 토스 상장주식수 × KRX 종가(야후 .KS, 2026-10-19)로 줄 세워 상위 100개.
 야후 종가가 토스 현재가와 30% 넘게 다르면(야후 시세 오류) 뺀다.
 코스피 100 공식 구성은 한국거래소 사이트에서 자동으로 받기 어려워서 같은 취지(대형주 100)의 객관적 규칙으로 대신한다.
-한 번 고른 목록은 backend/judgments.py 의 KR_UNIVERSE 로 고정하고, 시가총액 순위가 바뀌어도 따라가지 않는다.
+한 번 고른 목록은 backend/domain/judgments.py 의 KR_UNIVERSE 로 고정하고, 시가총액 순위가 바뀌어도 따라가지 않는다.
 
     python -m research.kr_universe        # 목록과 시가총액을 research/results/kr_universe.md 에 적는다
 """
@@ -14,13 +14,13 @@ from pathlib import Path
 
 import yfinance as yf
 
-from backend import main
+from backend.container import build_container
 
 AS_OF, LISTED_BEFORE, TOP = "2026-10-19", "2025-10-20", 100
 
 
 def build() -> list[dict]:
-    t = main.toss()
+    t = build_container().market.toss
     stocks = [s for s in t.listed_stocks("KOSPI")
               if s["securityType"] == "STOCK" and s["isCommonShare"] and "스팩" not in s["name"]]
     infos = []

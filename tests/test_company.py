@@ -1,7 +1,7 @@
 from dataclasses import replace
 
-from backend import company
-from backend.config import get_settings
+from backend.integrations import company
+from backend.core.config import get_settings
 
 
 def test_profile_is_saved_and_reused_for_a_month(monkeypatch, tmp_path):
@@ -20,7 +20,7 @@ def test_profile_is_saved_and_reused_for_a_month(monkeypatch, tmp_path):
 
 
 def test_money_uses_the_currency_yahoo_reports(monkeypatch):
-    from backend import company
+    from backend.integrations import company
     payload = {"quoteSummary": {"result": [{"quoteType": {"quoteType": "EQUITY"}, "summaryDetail": {"marketCap": {"raw": 8.169e13}, "currency": "KRW"},
                                             "financialData": {"totalCash": {"raw": 8.79e13}, "financialCurrency": "KRW"}}]}}
 
@@ -37,7 +37,7 @@ def test_money_uses_the_currency_yahoo_reports(monkeypatch):
 
 
 def test_fib_levels_measure_the_up_move_down_from_the_high_or_the_down_move_up_from_the_low():
-    from backend import analysis
+    from backend.domain import analysis
     # 100 → 200 (오름) → 140 (조정): 상승분 되돌림 60% / 하락분 회복은 '200 뒤 최저 140, 그 전 최고 200' 기준 0%
     path = [100 + i * 5 for i in range(21)] + [200 - i * 6 for i in range(1, 11)]
     cs = [{"time": f"d{i:03d}", "open": p, "high": p, "low": p, "close": p} for i, p in enumerate(path)]
@@ -50,7 +50,7 @@ def test_fib_levels_measure_the_up_move_down_from_the_high_or_the_down_move_up_f
 
 
 def test_fib_widens_to_a_bigger_swing_when_the_base_low_is_broken():
-    from backend import analysis
+    from backend.domain import analysis
     # 100 → 150 (큰 상승) → 140 (눌림) → 200 (고점) → 120 (지금): 최근 20봉 기간에선 저점 140 이 이미 깨졌다 → 100 부터 다시
     path = [100 + i * 5 for i in range(11)] + [150 - i for i in range(11)] + [140 + i * 6 for i in range(11)] + [200 - i * 8 for i in range(1, 11)]
     cs = [{"time": f"d{i:03d}", "open": p, "high": p, "low": p, "close": p} for i, p in enumerate(path)]

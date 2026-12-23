@@ -28,7 +28,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from backend import analysis  # noqa: E402
+from backend.domain import analysis  # noqa: E402
 
 DATA = ROOT / "research" / "data"          # 토스 시세 캐시 (개인용, 커밋 금지)
 OUT = ROOT / "research" / "results"
@@ -47,8 +47,8 @@ TOUCH, BOUNCE, BREAK = 0.25, 1.0, 0.5   # ATR 배수
 
 def fetch_all(pages: int = 10) -> dict[str, list[dict]]:
     DATA.mkdir(parents=True, exist_ok=True)
-    from backend.config import get_settings
-    from backend.toss_client import TossClient
+    from backend.core.config import get_settings
+    from backend.clients.toss_client import TossClient
     client = None
     out = {}
     for s in US + KR:

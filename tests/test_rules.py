@@ -1,4 +1,4 @@
-from backend import rules
+from backend.domain import rules
 
 fmt = lambda p: f"${p:,.2f}"
 
@@ -79,13 +79,11 @@ def test_live_price_overrides_last_close():
     assert rules.evaluate(chart, rules.DEFAULT, fmt)["price"] == 100.0               # 안 주면 마지막 종가
 
 
-def test_live_price_source_order(monkeypatch):
-    from backend import main
-    s = main.get_settings()
-    monkeypatch.setattr(main, "get_settings", lambda: __import__("dataclasses").replace(s, toss_client_id="", toss_client_secret=""))
-    assert main.live_price("X", 100.0, given=101.5) == 101.5                         # 화면이 준 실시간 가격
-    assert main.live_price("X", 100.0, given=5000) == 100.0                          # 엉뚱한 값은 무시 → (토스 없음) 마지막 종가
-    assert main.live_price("X", 100.0, batch={"X": 99.0}) == 99.0                    # 전체 대조는 한 번에 받은 가격
+def test_live_price_source_order(make_container):
+    market = make_container().market
+    assert market.live_price("X", 100.0, given=101.5) == 101.5                         # 화면이 준 실시간 가격
+    assert market.live_price("X", 100.0, given=5000) == 100.0                          # 엉뚱한 값은 무시 → (토스 없음) 마지막 종가
+    assert market.live_price("X", 100.0, batch={"X": 99.0}) == 99.0                    # 전체 대조는 한 번에 받은 가격
 
 
 def test_clean_clamps_bad_input():

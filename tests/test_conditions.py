@@ -1,4 +1,4 @@
-from backend import conditions
+from backend.domain import conditions
 
 
 def _bars(closes, start=1, high_pad=1.0):

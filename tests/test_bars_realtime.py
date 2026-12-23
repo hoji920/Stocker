@@ -1,8 +1,8 @@
 import asyncio
 import json
 
-from backend import bars
-from backend.realtime import Hub
+from backend.domain import bars
+from backend.clients.realtime import Hub
 
 
 def _min(ts, o, h, l, c, v=1.0):

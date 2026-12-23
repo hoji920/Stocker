@@ -1,10 +1,10 @@
 import numpy as np
 import pandas as pd
 
-from backend.analysis import (alert_lines, analyze, drawing_value, drawing_values, find_channel,
+from backend.domain.analysis import (alert_lines, analyze, drawing_value, drawing_values, find_channel,
                               find_levels, find_trendlines, rsi, trend_pattern, trendline_candidates)
-from backend.demo import demo_candles
-from backend.toss_client import normalize_candles
+from backend.domain.demo import demo_candles
+from backend.clients.toss_client import normalize_candles
 
 
 def _box_market(n=200, low=100.0, high=120.0):
@@ -94,7 +94,7 @@ def _uptrend_then_drop(bars=3, to=132.0):
 
 
 def test_recently_broken_trendline_is_kept_as_broken():
-    from backend.analysis import broken_trendlines
+    from backend.domain.analysis import broken_trendlines
     assert broken_trendlines(pd.DataFrame(_uptrend())) == []          # 안 깨졌으면 없다
     df = pd.DataFrame(_uptrend_then_drop())
     assert all(tl["price"] < 132 for tl in find_trendlines(df) if tl["kind"] == "support")   # 살아 있는 선 목록에서는 빠진다
@@ -110,7 +110,7 @@ def test_recently_broken_trendline_is_kept_as_broken():
 
 
 def test_trendline_broken_long_ago_is_not_shown():
-    from backend.analysis import broken_trendlines
+    from backend.domain.analysis import broken_trendlines
     df = pd.DataFrame(_uptrend_then_drop(bars=15))                    # 10봉보다 전에 깨진 선은 지나간 일
     out = broken_trendlines(df)
     assert all(x["bars_ago"] < 10 for x in out)
@@ -230,7 +230,7 @@ def _breakout_above_old_ceiling():
 
 
 def test_support_made_of_old_highs_is_described_as_role_reversal():
-    from backend.analysis import level_history
+    from backend.domain.analysis import level_history
     lv = find_levels(pd.DataFrame(_breakout_above_old_ceiling()))
     s = lv["support"][0]
     assert abs(s["price"] - 120.5) < 1.5 and s["highs"] >= 2 and s["lows"] == 0
@@ -254,7 +254,7 @@ def test_extremes_and_no_overclaim_at_period_high():
 
 
 def test_channel_break_wording_depends_on_direction():
-    from backend.analysis import channel_insight
+    from backend.domain.analysis import channel_insight
     ch = {"label": "하락 채널", "position_pct": 120.0, "lower": 90.0, "upper": 100.0, "width_pct": 11.1}
     fmt = lambda p: f"{p:.0f}"
     assert "내리던 흐름이 깨졌다" in channel_insight(ch, fmt)["body"]
@@ -303,7 +303,7 @@ def test_trendline_far_from_price_is_dropped():
 
 
 def test_channel_suggestion_from_trend_start():
-    from backend.analysis import channel_suggestions
+    from backend.domain.analysis import channel_suggestions
     # 계단식 상승: 100 에서 시작해 10 오르고 6 내리는 걸 반복 → 저점은 100, 104, 108 … 한 줄, 폭은 첫 계단 높이
     closes = [110.0] * 10 + _seg(110, 100, 10)
     for k in range(6):
@@ -332,7 +332,7 @@ def test_channel_layers_added_to_alert_lines_only_outside_base_channel():
 
 
 def test_atr_and_swings_are_remembered_per_frame_not_across_frames():
-    from backend import analysis
+    from backend.domain import analysis
     a = pd.DataFrame(_rows([100 + 10 * np.sin(i / 5) for i in range(120)]))
     b = pd.DataFrame(_rows([200 + 30 * np.sin(i / 7) for i in range(120)]))
     atr_a, sw_a = analysis.atr(a).copy(), analysis.swing_points(a)
@@ -345,7 +345,7 @@ def test_atr_and_swings_are_remembered_per_frame_not_across_frames():
 
 def _exponential_market(n=200, start=50.0, rate=0.01, swing=0.08):
     """매일 1%씩 오르는 추세 위에서 20봉마다 저점을 찍는 시세. 저점들은 '로그에서 직선'(= 같은 % 속도)인 선 위에 있다."""
-    from backend import analysis  # noqa: F401
+    from backend.domain import analysis  # noqa: F401
     t = pd.date_range("2025-01-01", periods=n, freq="B")
     rows = []
     for i in range(n):
@@ -356,7 +356,7 @@ def _exponential_market(n=200, start=50.0, rate=0.01, swing=0.08):
 
 
 def test_log_trendline_follows_constant_percent_growth(monkeypatch):
-    from backend import analysis
+    from backend.domain import analysis
     df = pd.DataFrame(_exponential_market())
     linear = trendline_candidates(df)["support"][0]
     monkeypatch.setattr(analysis, "LOG_TRENDS", True)
@@ -373,7 +373,7 @@ def test_log_trendline_follows_constant_percent_growth(monkeypatch):
 
 
 def test_log_channel_is_parallel_in_ratio(monkeypatch):
-    from backend import analysis
+    from backend.domain import analysis
     df = pd.DataFrame(_exponential_market())
     monkeypatch.setattr(analysis, "LOG_TRENDS", True)
     ch = find_channel(df, find_trendlines(df))
@@ -384,7 +384,7 @@ def test_log_channel_is_parallel_in_ratio(monkeypatch):
 
 
 def test_linear_is_still_the_default():
-    from backend import analysis
+    from backend.domain import analysis
     assert analysis.LOG_TRENDS is False
     tl = find_trendlines(pd.DataFrame(_exponential_market()))
     assert tl and all(not t["log"] for t in tl)

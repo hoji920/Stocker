@@ -27,7 +27,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from backend import analysis, patterns
+from backend.domain import analysis, patterns
 from research import backtest_lines as b
 from research import confirm, methods as m, near_high, patterns_backtest as pb
 
@@ -48,8 +48,8 @@ BULL = [t for t, c in patterns.CATALOG.items() if c.get("dir") != "bear"]
 def fetch(symbols: list[str], pages: int = 10) -> dict[str, list[dict]]:
     """토스 일봉 (research/data 캐시). 못 받는 종목(상장폐지·티커 변경)은 건너뛴다."""
     b.DATA.mkdir(parents=True, exist_ok=True)
-    from backend.config import get_settings
-    from backend.toss_client import TossClient
+    from backend.core.config import get_settings
+    from backend.clients.toss_client import TossClient
     client, out = None, {}
     for s in symbols:
         path = b.DATA / f"{s}.json"

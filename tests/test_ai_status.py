@@ -1,4 +1,4 @@
-from backend import ai_status
+from backend.core import ai_status
 
 
 class AuthenticationError(Exception):

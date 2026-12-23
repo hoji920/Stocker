@@ -1,4 +1,5 @@
-from backend import macro, underlying
+from backend.clients import macro
+from backend.domain import underlying
 
 
 def info(name, lev="1", t="ETF"):

@@ -1,7 +1,7 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from backend.session import label_of, split
+from backend.domain.session import label_of, split
 
 ET = ZoneInfo("America/New_York")
 D = [{"time": t, "close": c} for t, c in [("2026-12-18", 45.27), ("2026-12-21", 44.24), ("2026-12-22", 38.15)]]

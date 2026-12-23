@@ -1,8 +1,8 @@
 from dataclasses import replace
 from types import SimpleNamespace as NS
 
-from backend import agent
-from backend.config import get_settings
+from backend.ai import agent
+from backend.core.config import get_settings
 
 
 def _fake_openai(monkeypatch, replies):
@@ -55,43 +55,46 @@ def test_agent_only_proposes_actions(monkeypatch):
     assert out["actions"] == [proposed["action"]] and out["steps"] == ["할 일 제안"]      # 버튼으로 보여줄 것만 돌려준다
 
 
-def _main_with_store(monkeypatch, tmp_path):
-    from backend import main
-    from backend.alerts import Store
-    s = replace(get_settings(), data_dir=tmp_path, toss_client_id="", toss_client_secret="")
-    monkeypatch.setattr(main, "get_settings", lambda: s)
-    monkeypatch.setattr(main, "store", Store(tmp_path))
+def _services(make_container, monkeypatch):
+    c = make_container()
     candles = [{"time": f"2026-01-{i + 1:02d}", "open": 100, "high": 101, "low": 99, "close": 100.0, "volume": 1.0} for i in range(30)]
-    monkeypatch.setattr(main, "load_stock", lambda sym: ({"name": "테스트", "currency": "USD"}, candles, False))
-    main.store.set_watchlist(["AAA"])
-    return main
+    monkeypatch.setattr(c.market, "load_stock", lambda sym: ({"name": "테스트", "currency": "USD"}, candles, False))
+    c.store.set_watchlist(["AAA"])
+    return c
 
 
-def test_actions_change_nothing_until_confirmed(monkeypatch, tmp_path):
-    main = _main_with_store(monkeypatch, tmp_path)
-    p = main.propose_action("alert_line", "bbb", 95)
+def test_actions_change_nothing_until_confirmed(make_container, monkeypatch):
+    c = _services(make_container, monkeypatch)
+    p = c.actions.propose("alert_line", "bbb", 95)
     assert p["action"]["label"] == "테스트(BBB) $95.00에 수평선 긋기 (닿으면 알림) + 관심종목에 추가(알림은 관심종목만 와요)"
-    assert main.store.watchlist() == ["AAA"] and main.store.drawings("BBB") == []                 # 제안만으로는 그대로
-    done = main.agent_act(main.ActBody(kind="alert_line", symbol="BBB", price=95))
-    assert done["kind"] == "alert_line" and main.store.watchlist() == ["AAA", "BBB"]
-    assert [(d["type"], d["p1"]["price"]) for d in main.store.drawings("BBB")] == [("horizontal", 95.0)]
+    assert c.store.watchlist() == ["AAA"] and c.store.drawings("BBB") == []                 # 제안만으로는 그대로
+    done = c.actions.act(kind="alert_line", symbol="BBB", price=95)
+    assert done["kind"] == "alert_line" and c.store.watchlist() == ["AAA", "BBB"]
+    assert [(d["type"], d["p1"]["price"]) for d in c.store.drawings("BBB")] == [("horizontal", 95.0)]
 
 
-def test_actions_reject_bad_requests(monkeypatch, tmp_path):
-    main = _main_with_store(monkeypatch, tmp_path)
-    assert "이미 관심종목" in main.propose_action("watch_add", "AAA")["error"]
-    assert "너무 먼 가격" in main.propose_action("alert_line", "AAA", 5000)["error"]
-    assert "할 수 없는 일" in main.propose_action("buy_order", "AAA", 1)["error"]                    # 주문은 종류 자체가 없다
-    assert "바꿀 규칙 값이 없어요" in main.propose_action("rules_update", changes={"hack": 1})["error"]
+def test_actions_reject_bad_requests(make_container, monkeypatch):
+    c = _services(make_container, monkeypatch)
+    assert "이미 관심종목" in c.actions.propose("watch_add", "AAA")["error"]
+    assert "너무 먼 가격" in c.actions.propose("alert_line", "AAA", 5000)["error"]
+    assert "할 수 없는 일" in c.actions.propose("buy_order", "AAA", 1)["error"]                    # 주문은 종류 자체가 없다
+    assert "바꿀 규칙 값이 없어요" in c.actions.propose("rules_update", changes={"hack": 1})["error"]
 
 
-def test_rules_update_shows_before_and_after(monkeypatch, tmp_path):
-    main = _main_with_store(monkeypatch, tmp_path)
-    p = main.propose_action("rules_update", changes={"stop_atr": 1, "min_rr": 2})
+def test_rules_update_shows_before_and_after(make_container, monkeypatch):
+    c = _services(make_container, monkeypatch)
+    p = c.actions.propose("rules_update", changes={"stop_atr": 1, "min_rr": 2})
     assert p["action"]["label"] == "내 규칙 바꾸기: 손절 기준(ATR 배수) 0.5 → 1, 최소 손익비 1.5 → 2"
-    assert main.my_rules()["stop_atr"] == 0.5
-    main.agent_act(main.ActBody(kind="rules_update", changes={"stop_atr": 1, "min_rr": 2}))
-    assert (main.my_rules()["stop_atr"], main.my_rules()["min_rr"]) == (1.0, 2.0)
+    assert c.rules.mine()["stop_atr"] == 0.5
+    c.actions.act(kind="rules_update", changes={"stop_atr": 1, "min_rr": 2})
+    assert (c.rules.mine()["stop_atr"], c.rules.mine()["min_rr"]) == (1.0, 2.0)
+
+
+def test_agent_tools_are_wired(make_container):
+    """에이전트 도구 이름은 ai/agent.py 의 설명과 같아야 한다 (빠지면 모델이 부른 도구가 없다)."""
+    c = make_container()
+    names = {t[0] for t in agent.TOOLS}
+    assert names == set(c.agent.tools)
 
 
 def test_agent_stops_after_max_steps(monkeypatch):
@@ -102,7 +105,7 @@ def test_agent_stops_after_max_steps(monkeypatch):
 
 def test_long_tool_result_is_shortened_as_valid_json_and_says_so():
     import json
-    from backend import agent
+    from backend.ai import agent
     rows = [{"symbol": f"S{i:03d}", "name": "종목" * 20, "verdict": "조건에 해당 없음", "rr": 1.23} for i in range(200)]
     text = agent.fit_result({"scope": "all", "count": 200, "items": rows, "caution": "추천이 아니에요"}, limit=3000)
     data = json.loads(text)                                           # 중간에서 잘린 깨진 JSON 이 아니다

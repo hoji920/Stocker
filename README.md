@@ -36,7 +36,7 @@ copy .env.example .env   # 키 채우기
 - **+ 추가**: 지지/저항선, 추세선, 채널, 52주 최고·최저, 이평선·볼린저·RSI·MACD 등 지표, 차트 신호
 - **직접 긋기**: 추세선·수평선·층 채널(⫽, 찍을 자리 추천). 관심종목이면 닿을 때 알림
 
-**자동으로 그은 선** (`backend/analysis.py`)
+**자동으로 그은 선** (`backend/domain/analysis.py`)
 - 현재가 근처에서 2번 이상 닿은 가격대, 스윙 고·저점을 이은 추세선, 채널. 선을 누르면 실제로 닿은 지점과 횟수
 - 최근에 깨진 추세선은 흐리게 남기고, 추세선은 오늘 뒤로 20봉 더 늘여 그린다
 - 토스 일봉은 주간거래까지 합친 장통합이라 거래 없는 시간에 튄 긴 꼬리가 섞인다 → 선을 찾을 때만 잘라서 본다
@@ -79,7 +79,7 @@ python -m research.confirm          # 확증: 탐색에 안 쓴 40종목
 python -m research.patterns_backtest
 ```
 
-## 판단 기록 (`backend/judgments.py`)
+## 판단 기록 (`backend/domain/judgments.py`, `backend/services/judgments.py`)
 
 AI 의 종목 판단이 맞는지 **앞으로 쌓이는 기록으로** 채점한다 (과거로는 못 본다 — 모델이 그 뒤 일을 이미 학습했다).
 
@@ -101,10 +101,23 @@ AI 결과(뉴스 정리, 구조 읽기 등)는 `data/ai_cache/` 에 저장해서
 ## 구조
 
 ```
-backend/   main.py(FastAPI) · toss_client · realtime · bars · analysis · patterns · signals · rules
-           news · movers · underlying · company · options · peers · macro · market_brief · market_calendar
-           reading · agent · thesis · judgments · ai_cache · alerts · demo
-frontend/  lightweight-charts 4.2.0 (app.js, indicators.js)
+backend/
+  main.py          진입점 (uvicorn backend.main:app) → app.py 의 create_app()
+  app.py           FastAPI 조립: 미들웨어 · 오류 변환 · 라우터 · 배경 작업
+  container.py     의존성 조립 (객체를 만드는 곳은 여기 한 군데)
+  api/             routers/(차트·시장·계좌·알림·규칙·에이전트·판단 기록·리서치·상태) · deps · schemas · middleware · errors
+  services/        기능별 서비스 (생성자로 의존성을 받는다): market_data · chart · watchlist · account · news · market · rules · …
+  repositories/    저장: user_store · condition_store · thesis_store · judgment_log · ai_cache · minute_store
+  domain/          순수 계산: analysis · bars · signals · patterns · rules · technical · session · judgments · conditions · …
+  clients/         바깥 시세: toss_client · realtime(토스 WebSocket) · macro(야후)
+  integrations/    뉴스·회사·옵션·경쟁사·증권 달력 (야후·네이버·Finnhub)
+  ai/              OpenAI 프롬프트: agent · reading · market_brief · movers · thesis
+  core/            config · cache · errors · formatting · ai_status
+frontend/  index.html · style.css · js/
+  js/main.js       시작점: http 를 만들어 각 모듈 init(deps) 에 넣는다
+  js/core/         dom · storage · http · format          js/domain/  보조지표 계산
+  js/chart/        위 차트 · 선 · 보조지표 · 선 긋기 · 마커 · 불러오기 · 두 번째 차트
+  js/panels/       종목 탭들                               js/side/    오른쪽 탭들
 research/  백테스트          judgments/  판단 기록
 tests/     .\.venv\Scripts\python.exe -m pytest -q
 ```

@@ -41,7 +41,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from backend import analysis
+from backend.domain import analysis
 from research import backtest_lines as b
 from research import confirm
 

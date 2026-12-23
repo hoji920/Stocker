@@ -1,4 +1,4 @@
-from backend import ai_cache
+from backend.repositories import ai_cache
 
 
 def test_disk_cache_reuses_saved_results_and_keys_by_content(tmp_path):
