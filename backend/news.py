@@ -162,8 +162,11 @@ def summarize(settings: Settings, name: str, items: list[NewsItem]) -> dict | No
                       {"role": "user", "content": f"종목: {name}\n기사 {len(items)}건:\n{block}"}],
         )
         data = json.loads(resp.choices[0].message.content or "{}")
-    except Exception as error:
-        return {"lines": [f"요약 실패 ({type(error).__name__})"], "tone": "중립"}
+    except Exception as error:                   # 실패는 '중립'이 아니다 → tone 없이 error 로 (화면이 따로 안내)
+        from backend import ai_status
+        return {"lines": [], "tone": None, "error": ai_status.failed(error)}
+    from backend import ai_status
+    ai_status.succeeded()
     for it, s in zip(items, data.get("sentiments", [])):
         if s in ("호재", "악재", "중립"):
             it.sentiment = s

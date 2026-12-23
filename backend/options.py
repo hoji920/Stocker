@@ -43,7 +43,9 @@ def straddle(chain: dict, spot: float) -> dict | None:
     for k in both[:3]:                                         # 가장 가까운 행사가에 호가가 없으면 다음 것
         c, p = _mid(calls[k]), _mid(puts[k])
         if c and p:
-            iv = [x.get("impliedVolatility") for x in (calls[k], puts[k]) if x.get("impliedVolatility")]
+            # 야후는 장이 닫혀 있거나 만기가 코앞이면 내재변동성을 0.00001 같은 빈 값으로 준다 (SOXL 1일 만기: 0.4% 인데 옆 예상 폭은 ±13.9%)
+            # → 5% 미만은 믿지 않고 내지 않는다 (예상 폭은 콜+풋 가격으로 따로 구해서 영향 없음)
+            iv = [x.get("impliedVolatility") for x in (calls[k], puts[k]) if (x.get("impliedVolatility") or 0) >= 0.05]
             vol = lambda xs, f: sum((x.get(f) or 0) for x in xs)
             cv, pv = vol(opt["calls"], "volume"), vol(opt["puts"], "volume")
             co, po = vol(opt["calls"], "openInterest"), vol(opt["puts"], "openInterest")

@@ -24,7 +24,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend import (agent, ai_cache, analysis, bars, company, conditions, technical, demo, judgments, market_calendar, options, peers, thesis, macro, market_brief, movers, news, patterns, reading, rules, search,
+from backend import (agent, ai_cache, ai_status, session, analysis, bars, company, conditions, technical, demo, judgments, market_calendar, options, peers, thesis, macro, market_brief, movers, news, patterns, reading, rules, search,
                      signals, underlying)
 from backend.realtime import Hub
 from backend.alerts import Monitor, Store
@@ -35,6 +35,14 @@ from backend.minute_store import MinuteStore
 FRONTEND = Path(__file__).resolve().parent.parent / "frontend"
 
 _cache: dict[str, tuple[float, object]] = {}
+
+
+def _is_ai(error: Exception) -> bool:
+    """OpenAI 쪽 예외면 AI 상태 표시등에 기록하고 True (화면 안내를 'AI 키 …' 문장으로)."""
+    if type(error).__module__.startswith("openai"):
+        ai_status.failed(error)
+        return True
+    return False
 
 
 def cached(key: str, ttl: float, fn):
@@ -421,6 +429,8 @@ def chart(symbol: str, interval: str = "1d"):
         "macro": bool(info.get("macro")),          # 지수·선물·금리·원자재: 실시간·관심종목·보유 없음
         "macro_minutes": macro.has_minutes(symbol),   # 야후 분봉이 되는 지표 (미국 선물). 받은 기간이 전부라 옛 봉을 더 붙이지 않는다
         "prev_close": prev_close,
+        # 미국 주식이 정규장 밖이면 정규장 종가·등락과 시간외 등락을 나눠 보여준다 (backend/session.py)
+        "session": session.split(daily) if market_of(symbol) == "US" and not info.get("macro") and not is_demo else None,
         "candles": candles,
         "log_scale": analysis.LOG_TRENDS,          # 추세선·채널을 로그 가격에서 그었나 (화면의 가격축도 로그로 맞춘다)
         **analysis.analyze(candles, price_formatter(currency), bars.UNIT_WORD[interval]),
@@ -521,13 +531,17 @@ def stock_news(symbol: str, ai: bool = False):
     # 기사 목록이 같으면 예전에 AI 로 거르고 요약한 결과를 디스크에서 그대로 쓴다 (서버를 다시 켜도). 새 기사가 나오면 그때만 다시
     disk_key = f"news-ai:{symbol}:{ai_cache.digest([(it.get('url') or it.get('title')) for it in plain['items']])}"
     saved = ai_disk.get(disk_key, 7 * 86400)
+    if saved is not None and any("요약 실패" in l for l in (saved.get("summary") or {}).get("lines", [])):
+        saved = None                                  # 예전 버전이 저장해 둔 실패 결과는 버리고 다시 만든다
     if saved is not None:
         _cache[f"news-ai:{symbol}"] = (time.time(), saved)
         return saved
     if ai:
         out = cached(f"news-ai:{symbol}", NEWS_AI_TTL, lambda: fetch(True))
-        if out.get("summary"):
+        if out.get("summary") and not out["summary"].get("error"):
             ai_disk.put(disk_key, out)
+        elif (out.get("summary") or {}).get("error"):   # 실패는 저장하지 않는다 (예전엔 실패 문구가 7일 동안 남았다) → 다음에 다시 시도
+            _cache.pop(f"news-ai:{symbol}", None)
         return out
     return plain
 
@@ -563,8 +577,9 @@ def macro_summary(refresh: bool = False):
             try:
                 groups = macro.quotes()
                 summary = market_brief.build(settings, groups, market_brief.headlines(settings, market_brief.as_of(groups)))
+                ai_status.succeeded()
             except Exception as error:
-                raise HTTPException(status_code=502, detail=f"시장 요약을 못 만들었어요 ({type(error).__name__})")
+                raise HTTPException(status_code=502, detail=f"시장 요약을 못 만들었어요. {ai_status.explain(error) if _is_ai(error) else type(error).__name__}")
             market_brief.save(settings.data_dir, day, summary)
     return {"enabled": True, "summary": summary}
 
@@ -763,9 +778,14 @@ def watchlist_summary():
         prev = prev_close_of(s, candles)
         lv = analysis.find_levels(analysis.to_frame(candles, despike=analysis.DESPIKE))
         near = lambda xs: round((xs[0]["price"] / last - 1) * 100, 2) if xs else None
+        ses = session.split(candles) if market_of(s) == "US" and not info.get("macro") else None
+        if ses:   # 정규장 밖: 등락은 정규장 것, 시간외는 따로 (합치면 두 구간이 한 숫자로 섞인다)
+            prev = ses["regular_prev"]
+        reg = ses["regular_close"] if ses else last
         items.append({
             "symbol": s, "name": info.get("name", s), "currency": currency_of(info, s),
-            "price": last, "change_pct": round((last / prev - 1) * 100, 2),
+            "price": last, "change_pct": round((reg / prev - 1) * 100, 2),
+            "ext": {"label": ses["label"], "ref": reg, "change_pct": round((last / reg - 1) * 100, 2)} if ses else None,
             "support_pct": near(lv["support"]), "resistance_pct": near(lv["resistance"]),
         })
     return {"items": items}
@@ -856,8 +876,9 @@ def chart_reading(symbol: str, make: bool = False, price: float | None = None):
         now = live_price(symbol, data["candles"][-1]["close"], price)
         try:
             done = reading.read(settings, data, now, price_formatter(data["currency"]))
+            ai_status.succeeded()
         except Exception as error:
-            raise HTTPException(status_code=502, detail=f"구조 읽기를 만들지 못했어요 ({type(error).__name__})")
+            raise HTTPException(status_code=502, detail=f"구조 읽기를 만들지 못했어요. {ai_status.explain(error) if _is_ai(error) else type(error).__name__}")
         ai_disk.put(key, done)
     return {"enabled": True, "reading": done}
 
@@ -1179,7 +1200,7 @@ def agent_chat(body: ChatBody):
     try:
         return agent.chat(settings, AGENT_TOOLS, body.messages, symbol, my_rules()["note"], about=symbol_facts(symbol))
     except Exception as error:
-        raise HTTPException(status_code=502, detail=f"답을 만들지 못했어요 ({type(error).__name__})")
+        raise HTTPException(status_code=502, detail=f"답을 만들지 못했어요. {ai_status.explain(error) if _is_ai(error) else type(error).__name__}")
 
 
 def symbol_facts(symbol: str | None) -> str:
@@ -1640,7 +1661,7 @@ def peers_compare(symbol: str, refresh: bool = False):
             _cache.pop(f"peers:{symbol}", None)
         return cached(f"peers:{symbol}", 3600, lambda: peers.compare(s, symbol, prof, lambda x: load_stock(x)[:2], refresh))
     except Exception as error:
-        raise HTTPException(status_code=502, detail=f"경쟁사 비교를 못 만들었어요 ({type(error).__name__})")
+        raise HTTPException(status_code=502, detail=f"경쟁사 비교를 못 만들었어요. {ai_status.explain(error) if _is_ai(error) else type(error).__name__}")
 
 
 # ── 투자 논리 추적 (backend/thesis.py) ──
@@ -1721,7 +1742,7 @@ def thesis_draft(symbol: str, body: ThesisDraftBody):
     try:
         return thesis.draft(get_settings(), symbol, body.why.strip()[:2000], thesis_facts(symbol))
     except Exception as error:
-        raise HTTPException(status_code=502, detail=f"정리하지 못했어요 ({type(error).__name__})")
+        raise HTTPException(status_code=502, detail=f"정리하지 못했어요. {ai_status.explain(error) if _is_ai(error) else type(error).__name__}")
 
 
 class ThesisBody(BaseModel):
@@ -1764,7 +1785,7 @@ def thesis_check(symbol: str):
     try:
         c = thesis.check(get_settings(), symbol, t, thesis_facts(symbol, t.get("created_at")))
     except Exception as error:
-        raise HTTPException(status_code=502, detail=f"점검하지 못했어요 ({type(error).__name__})")
+        raise HTTPException(status_code=502, detail=f"점검하지 못했어요. {ai_status.explain(error) if _is_ai(error) else type(error).__name__}")
     t = {**t, "checks": (t.get("checks") or [])[-(thesis.MAX_CHECKS - 1):] + [c], "earnings_watch": _next_earnings(symbol) or t.get("earnings_watch")}
     thesis_store.put(symbol, t)
     return {"thesis": t, "stale": thesis.stale(t), "check": c}
@@ -1830,7 +1851,7 @@ def healthz():
 @app.get("/api/status")
 def status():
     s = get_settings()
-    return {"toss": s.toss_enabled, "naver": s.naver_enabled, "finnhub": s.finnhub_enabled,
+    return {"toss": s.toss_enabled, "naver": s.naver_enabled, "finnhub": s.finnhub_enabled, "ai": ai_status.status(),
             "summary": s.summary_enabled, "telegram": s.telegram_enabled,
             "alert": {"poll_sec": s.alert_poll_sec, "near_pct": s.alert_near_pct,
                       "last_run": monitor.last_run, "last_error": monitor.last_error},

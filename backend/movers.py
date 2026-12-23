@@ -6,6 +6,7 @@
 - LLM 키가 없으면 최근 기사 제목만 붙인다.
 """
 from __future__ import annotations
+from backend import ai_status
 import json
 import math
 from datetime import date, datetime, timedelta
@@ -103,7 +104,7 @@ def explain(settings: Settings, *, symbol: str, name: str, market: str, change_p
         data = json.loads(resp.choices[0].message.content or "{}")
     except Exception as error:
         return {**base, "found": False, "confidence": "낮음", "sources": [as_source(it) for it in items[:3]],
-                "reason": f"이유 정리에 실패했어요 ({type(error).__name__}). 최근 기사 제목을 참고하세요."}
+                "reason": f"이유를 정리하지 못했어요. {ai_status.failed(error)}. 최근 기사 제목을 참고하세요."}
     idx = [i for i in data.get("sources", []) if isinstance(i, int) and 1 <= i <= len(items)]
     return {**base, "found": bool(data.get("found")) and bool(idx), "confidence": data.get("confidence", "낮음"),
             "reason": str(data.get("reason", "")).strip() or "이유를 정리하지 못했어요.",

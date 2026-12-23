@@ -118,6 +118,14 @@ candles.priceScale().applyOptions({ scaleMargins: { top: 0.06, bottom: 0.26 } })
 chart.timeScale().subscribeVisibleLogicalRangeChange((r) => r && state.panes.forEach((p) => p.chart.timeScale().setVisibleLogicalRange(r)));
 window.__app = { chart, state };   // 콘솔 디버깅용
 
+// 가격축 눈금: 아래 26%를 거래량 자리로 비워 두느라 축이 0 아래까지 내려가서 -25, -50 같은 음수 눈금이 찍혔다
+// → 주가는 음수가 될 수 없으니 0 아래 눈금은 글자를 비운다 (금리·% 지표는 음수가 있을 수 있어서 그대로)
+function priceFormatOf(currency) {
+  const precision = currency === "KRW" ? 0 : 2, minMove = currency === "KRW" ? 1 : 0.01;
+  if (currency === "PCT") return { type: "price", precision, minMove };
+  return { type: "custom", minMove, formatter: (p) => (p < 0 ? "" : p.toFixed(precision)) };
+}
+
 // ── 포맷 / DOM ──
 const fmtIn = (p, cur) => cur === "KRW" ? `${Math.round(p).toLocaleString("ko-KR")}원`
   : cur === "PT" ? p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })   // 지수 포인트
@@ -1676,7 +1684,10 @@ function renderNews(payload) {
     const key = state.data.market === "KR" ? "네이버 검색 API 키(NAVER_CLIENT_ID/SECRET)" : "FINNHUB_API_KEY";
     box.append(el("p", { class: "muted" }, `.env 에 ${key}를 넣으면 뉴스가 나와요.`));
   }
-  if (payload.summary) {
+  if (payload.summary?.error) {                // 요약 실패는 '중립'이 아니다 → 분위기를 쓰지 않고 이유만
+    box.append(el("p", { class: "muted" }, `AI 요약을 못 만들었어요. ${payload.summary.error}. 아래 기사 목록은 그대로 볼 수 있어요.`));
+    loadAiStatus();
+  } else if (payload.summary) {
     box.append(el("b", {}, `전반적 분위기: ${payload.summary.tone}`),
       el("ol", {}, ...payload.summary.lines.map((l) => el("li", {}, l))));
   } else if (payload.ai_pending) {
@@ -1781,7 +1792,7 @@ async function loadChart2() {
   $("#chart2-title").textContent = `${d.name} ${fmtIn(d.candles.at(-1).close, d.currency)}`;
   renderChart2Bar(d.interval);                      // 야후 지표는 분봉을 골라도 일봉이 온다
   c2.chart.applyOptions({ timeScale: { timeVisible: d.intraday, secondsVisible: false } });
-  c2.candles.applyOptions({ priceFormat: d.currency === "KRW" ? { type: "price", precision: 0, minMove: 1 } : { type: "price", precision: 2, minMove: 0.01 } });
+  c2.candles.applyOptions({ priceFormat: priceFormatOf(d.currency) });
   c2.candles.priceScale().applyOptions({ mode: d.log_scale ? LW.PriceScaleMode.Logarithmic : LW.PriceScaleMode.Normal });
   setChart2Bars(d);
   const show = { "1m": 120, "3m": 100, "5m": 90, "15m": 90, "30m": 90, "60m": 90, "240m": 80 }[d.interval] || 150;
@@ -1873,7 +1884,12 @@ $("#price-cur").addEventListener("click", () => {
 
 function renderPrice(price) {
   const d = state.data;
-  const chg = (price / d.prev_close - 1) * 100;
+  // 미국 주식이 정규장 밖이면(애프터·주간거래·프리) 등락을 둘로: 시간외 = 현재가 ÷ 정규장 종가, 정규장 = 정규장 종가 ÷ 그 전 종가
+  // (예전엔 현재가 ÷ 전일 종가 하나라 정규장 등락과 애프터 등락이 합쳐져 나왔다)
+  const ses = d.session;
+  const chg = ses ? (price / ses.regular_close - 1) * 100 : (price / d.prev_close - 1) * 100;
+  const regChg = ses ? (ses.regular_close / ses.regular_prev - 1) * 100 : null;
+  const sp = (v) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
   const prev = state.lastShown;
   state.lastShown = price;
   const box = $("#price");
@@ -1884,11 +1900,14 @@ function renderPrice(price) {
   $("#price-cur").querySelectorAll("span").forEach((s) => s.classList.toggle("on", (s.dataset.cur === "krw") === !!inKrw));
   const krw = usd ? `${Math.round(price * state.fx.usd_krw).toLocaleString()}원` : "";
   box.replaceChildren(inKrw ? krw : fmt(price),
-    el("span", { class: `chg ${chg >= 0 ? "up" : "down"}` }, `${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`),
+    ses ? el("span", { class: "ses-label", title: `${ses.label}: 정규장 종가 ${fmt(ses.regular_close)} 대비` }, ses.label) : "",
+    el("span", { class: `chg ${chg >= 0 ? "up" : "down"}` }, sp(chg)),
+    ses ? el("span", { class: "ses-reg", title: `${ses.regular_date} 정규장 종가와 그 전 거래일 종가 대비 등락` },
+      `정규장 ${fmt(ses.regular_close)} `, el("span", { class: regChg >= 0 ? "up" : "down" }, sp(regChg))) : "",
     usd ? el("span", { class: "krw", title: `${state.fx.source} ${state.fx.usd_krw.toLocaleString()}원 기준` }, `≈ ${inKrw ? fmt(price) : krw}`) : "");
   // 브라우저 탭 제목: 'Stocking' 대신 지금 보는 종목과 가격·등락 (미국은 티커, 국내·지표는 이름이 알아보기 쉽다)
   const label = d.market === "US" && !d.macro ? d.symbol : d.name || d.symbol;
-  document.title = `${label} ${fmt(price)} ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`;
+  document.title = `${label} ${fmt(price)} ${ses ? `${ses.label} ` : ""}${sp(chg)}`;
   if (prev != null && prev !== price) {           // 토스처럼 바뀔 때 깜빡임
     box.classList.remove("flash-up", "flash-down");
     void box.offsetWidth;
@@ -2035,6 +2054,18 @@ $("#fx-krw").addEventListener("blur", (e) => { const v = Number(e.target.value.r
 loadFx();
 setInterval(loadFx, 60000);
 
+// AI 상태 표시등: 마지막 AI 호출이 실패했으면 빨간 'AI' + 이유 (키 한도·인증 등). 아직 안 불렀거나 성공이면 숨김
+async function loadAiStatus() {
+  const s = await fetch("/api/status").then((r) => r.json()).catch(() => null);
+  const dot = $("#ai-dot"), ai = s?.ai;
+  dot.hidden = !s || !s.summary || ai?.ok !== false;
+  if (dot.hidden) return;
+  const at = ai.error_at ? new Date(ai.error_at * 1000).toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" }) : "";
+  dot.title = `AI 호출 실패 (${at}): ${ai.error}. AI 요약·읽기만 멈추고 차트·시세·선은 그대로 돌아가요.`;
+}
+loadAiStatus();
+setInterval(loadAiStatus, 60000);
+
 // 차트만 다시 (봉 단위 바꿀 때). 뉴스는 그대로 둔다
 async function loadChart(symbol) {
   banner("불러오는 중...");
@@ -2055,7 +2086,7 @@ async function loadChart(symbol) {
 
   chart.applyOptions({ timeScale: { timeVisible: d.intraday, secondsVisible: false } });
   state.panes.forEach((p) => p.chart.applyOptions({ timeScale: { timeVisible: d.intraday } }));
-  candles.applyOptions({ priceFormat: d.currency === "KRW" ? { type: "price", precision: 0, minMove: 1 } : { type: "price", precision: 2, minMove: 0.01 } });
+  candles.applyOptions({ priceFormat: priceFormatOf(d.currency) });
   // 로그: 가격축을 로그 눈금으로 (같은 % 움직임이 같은 높이). 서버도 추세선·채널을 로그 가격에서 그어서, 두 점을 이은 선이 화면에서 곧게 보인다
   candles.priceScale().applyOptions({ mode: d.log_scale ? LW.PriceScaleMode.Logarithmic : LW.PriceScaleMode.Normal });
   $("#log-scale").classList.toggle("on", !!d.log_scale);
@@ -2647,7 +2678,7 @@ function renderJudgments() {
   const left = j.left;
   const run = $("#judge-run");
   run.hidden = st.running || left <= 0;
-  run.textContent = `이번 주 판단 남기기 (${left.toLocaleString()}건)`;
+  run.textContent = `이번 주 판단 남기기 · AI ${left.toLocaleString()}번 호출`;   // 누르면 AI 를 그만큼 부른다는 걸 버튼에 바로
   // 비용은 거의 전부 두 번째(비싼) 모델에서 나온다 → 모델별 건수를 같이 보여준다
   const perModel = p.models.map((m) => `${m} ${j.by_model[m].toLocaleString()}건`).join(", ");
   run.title = `AI 를 ${left.toLocaleString()}번 불러요 (한 주 전체: ${perModel}). 한 건에 약 1,200 토큰이에요.`;
@@ -3120,7 +3151,9 @@ function renderWatchlist() {
       logo(s, info?.name), el("span", { class: "nm" }, info?.name || s),
       el("span", { class: "amt" }, ok ? money(info.price, info.currency) : info?.error ? "불러오기 실패" : "…", x),
       el("span", { class: "sub" }, `${s}${dist ? ` · ${dist}` : ""}`, groupPick(s)),
-      el("span", { class: `sub r ${ok ? cls(info.change_pct) : ""}` }, ok ? pct(info.change_pct) : ""));
+      el("span", { class: `sub r ${ok ? cls(info.change_pct) : ""}`, title: info?.ext ? `정규장 ${pct(info.change_pct)} · ${info.ext.label} ${pct(info.ext.change_pct)} (정규장 종가 대비)` : "" },
+        ok ? pct(info.change_pct) : "",
+        ok && info.ext ? el("span", { class: `ext ${cls(info.ext.change_pct)}` }, ` ${info.ext.label} ${pct(info.ext.change_pct)}`) : ""));
     li.addEventListener("click", () => load(s));
     li.addEventListener("dragstart", (e) => { dragSym = s; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", s); });
     li.addEventListener("dragend", () => { dragSym = null; });
@@ -3353,9 +3386,12 @@ function onTick(symbol, tick) {
   }
   const w = state.watchSummary[symbol];
   if (w && !w.error) {
-    w.prev ??= w.price / (1 + w.change_pct / 100);
+    if (w.ext) w.ext.change_pct = (tick.price / w.ext.ref - 1) * 100;     // 시간외: 정규장 등락은 그대로, 시간외 등락만
+    else {
+      w.prev ??= w.price / (1 + w.change_pct / 100);
+      w.change_pct = (tick.price / w.prev - 1) * 100;
+    }
     w.price = tick.price;
-    w.change_pct = (tick.price / w.prev - 1) * 100;
   }
   // 시장 탭의 실시간 ETF
   for (const g of state.market) {

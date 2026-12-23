@@ -75,9 +75,14 @@ def evaluate(chart: dict, rules: dict, fmt, holding: dict | None = None, price: 
         gap = (price - sup["price"]) / atr
         near_support = gap <= r["buy_support_atr"]
         said = "지지 근처예요" if near_support else f"지지 근처 아님 (기준 {r['buy_support_atr']:g}배 이내)"
-        reasons.append(f"{sup['name']} {fmt(sup['price'])}까지 {pct(sup['price']):+.1f}% (ATR {gap:.1f}배) → {said}")
-        checks.append({"label": "지지 근처", "ok": near_support,
-                       "text": f"{sup['name']}까지 ATR {gap:.1f}배 (기준 {r['buy_support_atr']:g}배 이내)"})
+        if gap < 0:   # 현재가가 지지 가격대에 걸쳐 살짝 아래 (아직 허용폭 안이라 뚫린 건 아님) → 'ATR -0.4배' 대신 말로
+            where = f"현재가가 지지선보다 {-pct(sup['price']):.1f}% 아래, 아직 허용폭 안 (ATR {-gap:.1f}배)"
+            reasons.append(f"{sup['name']} {fmt(sup['price'])}: {where} → {said}")
+            checks.append({"label": "지지 근처", "ok": near_support, "text": f"{sup['name']} 가격대 안 ({where})"})
+        else:
+            reasons.append(f"{sup['name']} {fmt(sup['price'])}까지 {pct(sup['price']):+.1f}% (ATR {gap:.1f}배) → {said}")
+            checks.append({"label": "지지 근처", "ok": near_support,
+                           "text": f"{sup['name']}까지 ATR {gap:.1f}배 (기준 {r['buy_support_atr']:g}배 이내)"})
     else:
         reasons.append("현재가 아래에 자동 지지선이 없어요")
         checks.append({"label": "지지 근처", "ok": False, "text": "현재가 아래에 자동 지지선이 없어요"})
