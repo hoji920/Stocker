@@ -1,4 +1,5 @@
-from backend import options, thesis
+from backend.integrations import options
+from backend.ai import thesis
 
 
 def _chain(strikes, call, put):

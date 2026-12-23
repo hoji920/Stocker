@@ -1,4 +1,4 @@
-from backend.minute_store import PAGE, MinuteStore
+from backend.repositories.minute_store import PAGE, MinuteStore
 
 
 def series(start, end):

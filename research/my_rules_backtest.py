@@ -1,6 +1,6 @@
 """내 매매 규칙(지지 근처·채널 하단에서 매수, 저항이 목표, 지지 아래 손절)을 여러 종목의 과거에 그대로 적용.
 
-앱의 '과거 대조'(backend.rules.backtest)와 같은 계산을 종목 묶음 전체에 돌린다 (미래 정보 없음).
+앱의 '과거 대조'(backend.domain.rules.backtest)와 같은 계산을 종목 묶음 전체에 돌린다 (미래 정보 없음).
 - 규칙 값: 지금 앱에 저장된 내 규칙 (data/settings.json). 없으면 기본값
 - 기간: 받아둔 일봉 전체 (약 7~8년)
 - 초과수익 = 거래 수익 − '그 종목을 아무 날 사서 같은 봉 수만큼 들고 있었을 때'의 평균 수익
@@ -20,7 +20,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from backend import rules
+from backend.domain import rules
 from research import backtest_lines as b
 from research import confirm, methods as m, midcap, near_high
 
@@ -58,8 +58,8 @@ def boot_mean(df: pd.DataFrame, col: str, rng) -> tuple[float, float, float, flo
 
 
 def main() -> None:
-    from backend import main as app
-    my = app.my_rules()
+    from backend.container import build_container
+    my = build_container().rules.mine()
     mid_data = midcap.fetch(midcap.CANDIDATES)
     explore, conf, _ = midcap.universe(mid_data)
     data = {**mid_data, **midcap.fetch(MINE + b.US + confirm.HOLDOUT)}

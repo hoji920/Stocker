@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from backend import patterns
+from backend.domain import patterns
 
 
 def _frame(closes, vols=None):

@@ -1,7 +1,8 @@
 import asyncio
 
-from backend.alerts import Monitor, Store, detect, subject
-from backend.config import get_settings
+from backend.services.alerts import Monitor, detect, subject
+from backend.repositories.user_store import UserStore as Store
+from backend.core.config import get_settings
 
 LEVELS = {
     "support": [{"price": 100.0, "touches": 3}],
@@ -66,7 +67,7 @@ def test_monitor_cooldown_and_persist(tmp_path):
 
 
 def test_watch_groups_saved_and_cleaned(tmp_path):
-    from backend.alerts import Store
+    from backend.repositories.user_store import UserStore as Store
     store = Store(tmp_path)
     assert store.watch_groups() == {"groups": [], "of": {}}
     out = store.set_watch_groups([" 반도체 ", "반도체", "", "지수"], {"nvda": "반도체", "QQQ": "지수", "X": "없는칸"})

@@ -9,7 +9,7 @@ import json
 import pandas as pd
 
 from research import backtest_lines as b
-from backend import analysis
+from backend.domain import analysis
 
 SETTINGS = [  # (이름, 닿음, 튕김, 깨짐)
     ("기본 0.25/1.0/0.5", 0.25, 1.0, 0.5),

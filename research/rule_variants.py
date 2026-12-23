@@ -38,7 +38,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from backend import analysis, rules
+from backend.domain import analysis, rules
 from research import backtest_lines as b
 from research import confirm, methods as m, midcap, near_high
 from research.my_rules_backtest import MINE, fmt
@@ -179,8 +179,8 @@ def sharpe_diff_ci(a: pd.Series, h: pd.Series, rng) -> tuple[float, float]:
 
 
 def main() -> None:
-    from backend import main as app
-    my = app.my_rules()
+    from backend.container import build_container
+    my = build_container().rules.mine()
     mid = midcap.fetch(midcap.CANDIDATES)
     explore, conf, _ = midcap.universe(mid)
     data = {**mid, **midcap.fetch(MINE + b.US + confirm.HOLDOUT)}

@@ -3,8 +3,9 @@ from datetime import datetime
 
 import pytest
 
-from backend import market_brief, news
-from backend.config import get_settings
+from backend.ai import market_brief
+from backend.integrations import news
+from backend.core.config import get_settings
 
 
 def _it(symbol, name, unit, last, pct, date, bp=None):
@@ -79,20 +80,18 @@ def test_saved_brief_is_reused_only_on_the_same_day(tmp_path):
     assert market_brief.load_saved(tmp_path / "sub", "2026-10-13") is None    # 다음 날엔 새로 만든다
 
 
-def test_summary_endpoint_builds_once_a_day(monkeypatch, tmp_path):
-    from backend import main
-    s = replace(get_settings(), openai_api_key="k", data_dir=tmp_path)
+def test_summary_endpoint_builds_once_a_day(monkeypatch, make_container):
+    svc = make_container(openai_api_key="k").market_tab
+    svc._quotes = _groups
     calls = []
-    monkeypatch.setattr(main, "get_settings", lambda: s)
-    monkeypatch.setattr(main.macro, "quotes", lambda: _groups())
     monkeypatch.setattr(market_brief, "headlines", lambda *a: [])
     monkeypatch.setattr(market_brief, "build", lambda *a: calls.append(1) or {"headline": f"v{len(calls)}"})
-    assert main.macro_summary()["summary"] == {"headline": "v1"}
-    assert main.macro_summary()["summary"] == {"headline": "v1"} and len(calls) == 1      # 두 번째는 저장된 것
-    assert main.macro_summary(refresh=True)["summary"] == {"headline": "v2"}               # '다시 만들기'
-    assert main.macro_summary()["summary"] == {"headline": "v2"}
+    assert svc.summary()["summary"] == {"headline": "v1"}
+    assert svc.summary()["summary"] == {"headline": "v1"} and len(calls) == 1      # 두 번째는 저장된 것
+    assert svc.summary(refresh=True)["summary"] == {"headline": "v2"}               # '다시 만들기'
+    assert svc.summary()["summary"] == {"headline": "v2"}
     monkeypatch.setattr(market_brief, "brief_day", lambda: "2099-01-01")
-    assert main.macro_summary()["summary"] == {"headline": "v3"}                           # 날이 바뀌면 새로
+    assert svc.summary()["summary"] == {"headline": "v3"}                           # 날이 바뀌면 새로
 
 
 def _news(title, day="2026-10-10", url=None):

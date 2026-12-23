@@ -4,7 +4,7 @@
 (하락형은 초과수익이 음수여야 패턴이 맞은 것)
 
 - 종목: 탐색 40 + 확증 40 = 80 (research.backtest_lines.US/KR + research.confirm.HOLDOUT), 약 8년 일봉
-- 이벤트: backend.patterns.events (봉 k 까지의 데이터만 사용, 돌파한 날)
+- 이벤트: backend.domain.patterns.events (봉 k 까지의 데이터만 사용, 돌파한 날)
 - 수익: 돌파일 종가 → h봉 뒤 종가. '초과수익' = 그 수익 − 그 종목의 같은 h봉 평균 수익 (원래 많이 오른 종목 효과 제거)
 - 대조군: ① 아무 날(=0 기준) ② 단순 돌파: 직전 20일 최고가를 처음 넘은 날 (패턴 모양 없이 '돌파'만)
 - 유의성: 월 묶음 부트스트랩 2000회 + Holm 보정 (주 가설: 패턴별 20봉 초과수익 ≠ 0, 양측)
@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from backend import analysis, patterns
+from backend.domain import analysis, patterns
 from research import backtest_lines as b
 from research import confirm, methods
 

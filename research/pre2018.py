@@ -34,7 +34,7 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 import numpy as np
 import pandas as pd
 
-from backend import analysis, rules
+from backend.domain import analysis, rules
 from research import backtest_lines as b
 from research import midcap
 from research.my_rules_backtest import MINE, fmt
@@ -66,8 +66,8 @@ FIXES: dict[str, tuple] = {
 def fetch_full(symbols: list[str]) -> dict[str, list[dict]]:
     """토스 일봉 상장 이후 전부 (research/data/full 캐시, 7일). 4개씩 동시에 받는다."""
     FULL.mkdir(parents=True, exist_ok=True)
-    from backend.config import get_settings
-    from backend.toss_client import TossClient
+    from backend.core.config import get_settings
+    from backend.clients.toss_client import TossClient
     client = TossClient(get_settings())
 
     def one(s: str):
@@ -263,9 +263,9 @@ def breakdown(tr: pd.DataFrame, rng) -> list[str]:
 
 
 def main(phase: str = "all") -> None:
-    from backend import main as app
+    from backend.container import build_container
     analysis.LOG_TRENDS = False                        # 이 PC 의 화면 설정(로그)과 무관하게 이전 검증과 같은 직선 선
-    my = app.my_rules()
+    my = build_container().rules.mine()
     sp = json.loads((b.ROOT / "research" / "sp500.json").read_text())
     want = sorted(set(sp["symbols"]) | set(midcap.CANDIDATES) | set(MINE))
     t0 = time.time()

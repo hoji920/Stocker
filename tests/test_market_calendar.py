@@ -1,4 +1,4 @@
-from backend import market_calendar as mc
+from backend.integrations import market_calendar as mc
 
 
 def test_event_names_are_matched_to_korean_and_noise_is_dropped():

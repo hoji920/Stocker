@@ -29,7 +29,7 @@ from concurrent.futures import ProcessPoolExecutor
 import numpy as np
 import pandas as pd
 
-from backend import analysis, rules
+from backend.domain import analysis, rules
 from research import backtest_lines as b
 from research import midcap
 from research import pre2018 as p
@@ -51,10 +51,10 @@ def window(candles: list[dict]) -> list[dict] | None:
 
 
 def main() -> None:
-    from backend import main as app
+    from backend.container import build_container
     analysis.LOG_TRENDS = False
     analysis.DESPIKE = False
-    my = app.my_rules()
+    my = build_container().rules.mine()
     sp = json.loads((b.ROOT / "research" / "sp500.json").read_text())
     want = sorted(set(sp["symbols"]) | set(midcap.CANDIDATES) | set(MINE))
     t0 = time.time()

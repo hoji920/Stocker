@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from research import backtest_lines as b
-from backend import analysis
+from backend.domain import analysis
 
 HORIZONS = (5, 10, 20)
 

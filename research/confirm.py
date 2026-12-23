@@ -33,8 +33,8 @@ HYPOTHESES = [("sma20", "support", "+", "20일선 지지가 더 잘 지켜진다
 def fetch(symbols: list[str], pages: int = 10) -> dict[str, list[dict]]:
     assert not set(symbols) & set(b.US + b.KR), "확증 종목이 탐색 종목과 겹치면 안 된다"
     b.DATA.mkdir(parents=True, exist_ok=True)
-    from backend.config import get_settings
-    from backend.toss_client import TossClient
+    from backend.core.config import get_settings
+    from backend.clients.toss_client import TossClient
     client, out = None, {}
     for s in symbols:
         path = b.DATA / f"{s}.json"

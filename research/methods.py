@@ -1,7 +1,7 @@
 """여러 '선 긋는 방식'을 같은 틀로 비교 (지지/저항으로서 쓸모가 있나).
 
 방식 (모두 시점 t 까지의 데이터만 사용)
-- auto_level / auto_trend / auto_channel : 앱의 자동 선 (backend.analysis)
+- auto_level / auto_trend / auto_channel : 앱의 자동 선 (backend.domain.analysis)
 - volume_profile : 최근 120봉 거래량을 가격대(50칸)에 쌓은 뒤, 거래가 몰린 봉우리 가격
 - round_minor / round_major : 딱 떨어지는 가격. 작은 단위 ≈ 가격의 2%, 큰 단위 = 작은 단위 × 5
 - prior_60 / prior_252 : 직전 60봉 / 52주 최고가·최저가 (전고점·전저점)
@@ -28,7 +28,7 @@ import numpy as np
 import pandas as pd
 
 from research import backtest_lines as b
-from backend import analysis
+from backend.domain import analysis
 
 STEP, HORIZON, FOLLOW = 10, 20, 20
 TOUCH, BOUNCE, BREAK = 0.25, 1.0, 0.5
